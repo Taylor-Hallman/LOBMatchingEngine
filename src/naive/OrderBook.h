@@ -3,6 +3,7 @@
 #include "Order.h"
 #include <deque>
 #include <map>
+#include <unordered_map>
 
 namespace naive {
 
@@ -12,6 +13,8 @@ public:
 private:
     std::map<int64_t, std::deque<Order>, std::greater<int64_t>> m_bids; 
     std::map<int64_t, std::deque<Order>> m_asks; 
+
+    std::unordered_map<uint64_t, int64_t> m_levels;
 
     uint64_t m_next_sequence{ UINT64_C(0) };
 

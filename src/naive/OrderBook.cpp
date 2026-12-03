@@ -2,6 +2,7 @@
 #include "Order.h"
 #include <cstdint>
 #include <print>
+#include <algorithm>
 
 namespace naive {
 
@@ -13,6 +14,7 @@ void OrderBook::placeOrder(Order& incoming) {
             Order& match = m_asks.begin()->second.front();
             processMatch(incoming, match);
             if (!match.remaining_qty) {
+                m_levels.erase(match.id);
                 m_asks.begin()->second.pop_front();
                 if (!m_asks.begin()->second.size())
                     m_asks.erase(m_asks.begin());
@@ -21,12 +23,14 @@ void OrderBook::placeOrder(Order& incoming) {
                 return;
         }
         m_bids[incoming.price].push_back(std::move(incoming));
+        m_levels[incoming.id] = incoming.price;
         break;
     case Side::Sell:
         while (m_bids.size() && m_bids.begin()->first >= incoming.price) {
             Order& match = m_bids.begin()->second.front();
             processMatch(incoming, match);
             if (!match.remaining_qty) {
+                m_levels.erase(match.id);
                 m_bids.begin()->second.pop_front();
                 if (!m_bids.begin()->second.size())
                     m_bids.erase(m_bids.begin());
@@ -35,6 +39,7 @@ void OrderBook::placeOrder(Order& incoming) {
                 return;
         }
         m_asks[incoming.price].push_back(std::move(incoming));
+        m_levels[incoming.id] = incoming.price;
     }
 }
 
@@ -54,29 +59,25 @@ void OrderBook::processMatch(Order& incoming, Order& resting) {
     resting.LogRemainingQty();*/
 }
 
-// Slow!
 bool OrderBook::cancelOrder(uint64_t id) {
-    for (auto& [price, bidsDeque] : m_bids) {
-        for (auto itr{ bidsDeque.begin() }; itr != bidsDeque.end(); ++itr) {
-            if (id == itr->id) {
-                bidsDeque.erase(itr);
-                if (bidsDeque.empty())
-                    m_bids.erase(price);
-                return true;
-            }
-        }
+    if (!m_levels.contains(id))
+        return false;
+    auto level{ m_levels.at(id) };
+    std::size_t amtErased{};
+    if (m_bids.contains(level)) {
+        auto& orders{ m_bids.at(level) };
+        amtErased += std::erase_if(orders, [&id](const Order& order) { return order.id == id; });
+        if (orders.empty())
+            m_bids.erase(level);
     }
-    for (auto& [price, asksDeque] : m_asks) {
-        for (auto itr{ asksDeque.begin() }; itr != asksDeque.end(); ++itr) {
-            if (id == itr->id) {
-                asksDeque.erase(itr);
-                if (asksDeque.empty())
-                    m_asks.erase(price);
-                return true;
-            }
-        }
+    if (m_asks.contains(level)) {
+        auto& orders{ m_asks.at(level) };
+        amtErased += std::erase_if(m_asks.at(level), [&id](const Order& order) { return order.id == id; });
+        if (orders.empty())
+            m_asks.erase(level);
     }
-    return false;
+
+    return amtErased != 0;
 }
 
 void OrderBook::clear() {

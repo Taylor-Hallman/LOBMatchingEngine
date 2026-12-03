@@ -12,3 +12,6 @@ test
 Testing/
 benchmark
 benchmark_data.txt
+benchmark_data2.txt
+make_tables.py
+tables.md
