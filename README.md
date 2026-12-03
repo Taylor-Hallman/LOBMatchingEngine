@@ -659,9 +659,10 @@ though it also shows some growth at the largest depths from occupancy-bitmap
 overhead across a sparser, wider range.
 
 **Cancellation:** The naive version struggles a lot here at low depths, due
-to `std::map` and `std::deque` pointer chasing. The optimized version also
-degrades somewhat at low depths due to longer bitmap lookups, but is
-consistently 4-5x faster.
+to `std::map` and `std::deque` pointer chasing, degrading to over a 
+microsecond at the lowest depth tested. The optimized version also degrades 
+somewhat at low depths due to longer bitmap lookups, but is consistently 4-5x 
+faster.
 
 **`AlwaysMatch` / 100% match rate, the one case where naive wins:** when
 every incoming order crosses and fully depletes the book, the naive version
