@@ -5,7 +5,7 @@
 #include "util/OrderGenerator.h"
 
 static const std::vector<int64_t> kDepths = {100, 1'000, 10'000, 100'000, 1'000'000};
-static const std::vector<int64_t> kMatchPcts = {0, 30, 70, 100};
+static const std::vector<int64_t> kMatchPcts = {25, 50, 75};
 
 constexpr int64_t kNarrowMin{ 5000 }, kNarrowMax{ 15000 };
 constexpr int64_t kWideMin{ 0 }, kWideMax{ optimized::MAX_PRICE - 1 };

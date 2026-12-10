@@ -35,19 +35,22 @@ private:
 
     uint64_t m_next_sequence{ UINT64_C(0) };
 
+    bool match(Order& incoming);
+
 public:
     OrderBook();
     bool releaseOrder(size_t orderIdx);
     size_t placeOrder(Order& incoming);
+    bool modifyOrder(uint64_t id, int64_t newPrice, uint64_t newQty);
     bool cancelOrder(uint64_t id);
     void clear(bool resetOrderPool = true);
     size_t size();
-    int64_t getBestBuyPrice();
-    int64_t getBestSellPrice();
+    int64_t getBestBuyPrice() const;
+    int64_t getBestSellPrice() const;
 
     // For consistency with naive version
-    std::deque<Order> getBidsAtPrice(int64_t price);
-    std::deque<Order> getAsksAtPrice(int64_t price);
+    std::deque<Order> getBidsAtPrice(int64_t price) const;
+    std::deque<Order> getAsksAtPrice(int64_t price) const;
 };
 
 }

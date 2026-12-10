@@ -22,6 +22,7 @@ public:
     size_t allocate(const Order& order);
     bool release(size_t handle);
     Order* get(size_t handle);
+    const Order* get(size_t handle) const;
     int available() const;
     void reset();
 };

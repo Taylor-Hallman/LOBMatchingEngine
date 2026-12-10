@@ -1,5 +1,6 @@
 add_executable(orderbook_tests
     OrderBookTest.cpp
+    ModifyOrderTests.cpp
 )
 
 target_link_libraries(orderbook_tests

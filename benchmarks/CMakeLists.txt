@@ -1,5 +1,6 @@
 add_executable(orderbook_benchmarks
     OrderBookBenchmark.cpp
+    ModifyOrderBenchmarks.cpp
 )
 
 target_link_libraries(orderbook_benchmarks

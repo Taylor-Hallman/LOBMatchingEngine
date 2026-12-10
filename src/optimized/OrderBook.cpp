@@ -89,19 +89,12 @@ bool OrderBook::releaseOrder(size_t orderIdx) {
     return true;
 }
 
-size_t OrderBook::placeOrder(Order& incoming) {
-    incoming.sequence = m_next_sequence++;
-
-    auto& incomingSide = incoming.side == Side::Buy ? m_bids : m_asks;
-    auto& restingSide = incoming.side == Side::Buy ? m_asks : m_bids;
-    auto& incOccupancy = incoming.side == Side::Buy ? m_bidOccupancy : m_askOccupancy;
-
+bool OrderBook::match(Order& incoming) {
+    size_t& bestIdxRestingSide = incoming.side == Side::Buy ? m_bestAsk : m_bestBid;
+    
     auto crosses = incoming.side == Side::Buy
         ? [](int64_t incomingPrice, int64_t restingPrice) { return incomingPrice >= restingPrice; }
         : [](int64_t incomingPrice, int64_t restingPrice) { return incomingPrice <= restingPrice; };
-
-    size_t& bestIdxRestingSide = incoming.side == Side::Buy ? m_bestAsk : m_bestBid;
-    size_t& bestIdxIncomingSide = incoming.side == Side::Buy ? m_bestBid : m_bestAsk;
 
     Order* resting{ m_orderPool.get(bestIdxRestingSide) };
     while (resting && crosses(incoming.price, resting->price)) {
@@ -115,10 +108,24 @@ size_t OrderBook::placeOrder(Order& incoming) {
         if (!resting->remaining_qty)
             releaseOrder(bestIdxRestingSide);
         if (!incoming.remaining_qty)
-            return INVALID_IDX; // if this order was immediately exhausted, return early & don't allocate it in the pool
+            return false; // if this order was immediately exhausted, return early & don't allocate it in the pool
 
         resting = m_orderPool.get(bestIdxRestingSide);
     }
+    return true;
+}
+
+size_t OrderBook::placeOrder(Order& incoming) {
+    incoming.sequence = m_next_sequence++;
+
+    auto& incomingSide = incoming.side == Side::Buy ? m_bids : m_asks;
+    auto& restingSide = incoming.side == Side::Buy ? m_asks : m_bids;
+    auto& incOccupancy = incoming.side == Side::Buy ? m_bidOccupancy : m_askOccupancy;
+
+    size_t& bestIdxIncomingSide = incoming.side == Side::Buy ? m_bestBid : m_bestAsk;
+
+    if (!match(incoming))
+        return INVALID_IDX;
 
     // Allocate order in pool
     size_t idx{ m_orderPool.allocate(incoming) };
@@ -154,6 +161,28 @@ size_t OrderBook::placeOrder(Order& incoming) {
     }
 
     return idx;
+}
+
+bool OrderBook::modifyOrder(uint64_t id, int64_t newPrice, uint64_t newQty) {
+    if (!m_orderLocations.contains(id) || !newQty)
+        return false;
+    auto loc{ m_orderLocations.at(id) };
+    Order* order{ m_orderPool.get(loc) };
+    assert(order != nullptr); // should never be null if m_orderLocations contained the id for this order
+    
+    bool keepsPriority{ order->price == newPrice && newQty <= order->quantity };
+    order->quantity = order->remaining_qty = newQty;
+    
+    if (!keepsPriority) {
+        auto& orders = order->side == Side::Buy ? m_bids : m_asks;
+
+        Order tmp{ *order };
+        releaseOrder(loc);
+        tmp.price = newPrice;
+        tmp.prev = tmp.next = INVALID_IDX;
+        placeOrder(tmp);
+    }
+    return true;
 }
 
 bool OrderBook::cancelOrder(uint64_t id) {
@@ -200,30 +229,30 @@ size_t OrderBook::size() {
     return m_orderLocations.size();
 }
 
-int64_t OrderBook::getBestBuyPrice() {
+int64_t OrderBook::getBestBuyPrice() const {
     if (m_bestBid == INVALID_IDX)
         return -1;
-    Order* best{ m_orderPool.get(m_bestBid) };
+    const Order* best{ m_orderPool.get(m_bestBid) };
     return best->price;
 }
 
-int64_t OrderBook::getBestSellPrice() {
+int64_t OrderBook::getBestSellPrice() const {
     if (m_bestAsk == INVALID_IDX)
         return -1;
-    Order* best{ m_orderPool.get(m_bestAsk) };
+    const Order* best{ m_orderPool.get(m_bestAsk) };
     return best->price;
 }
 
-std::deque<Order> OrderBook::getBidsAtPrice(int64_t price) {
+std::deque<Order> OrderBook::getBidsAtPrice(int64_t price) const {
     std::deque<Order> bids;
-    for (Order* bid = m_orderPool.get(m_bids[price].head); bid != nullptr; bid = m_orderPool.get(bid->next))
+    for (const Order* bid = m_orderPool.get(m_bids[price].head); bid != nullptr; bid = m_orderPool.get(bid->next))
         bids.push_back(*bid);
     return bids;
 }
 
-std::deque<Order> OrderBook::getAsksAtPrice(int64_t price) {
+std::deque<Order> OrderBook::getAsksAtPrice(int64_t price) const {
     std::deque<Order> asks;
-    for (Order* ask = m_orderPool.get(m_asks[price].head); ask != nullptr; ask = m_orderPool.get(ask->next))
+    for (const Order* ask = m_orderPool.get(m_asks[price].head); ask != nullptr; ask = m_orderPool.get(ask->next))
         asks.push_back(*ask);
     return asks;
 }

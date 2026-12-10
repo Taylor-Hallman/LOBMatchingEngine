@@ -48,6 +48,12 @@ Order* OrderPool::get(size_t handle) {
     return std::get_if<Order>(&m_slots[handle]);
 }
 
+const Order* OrderPool::get(size_t handle) const {
+    if (handle >= m_slots.size())
+        return nullptr;
+    return std::get_if<Order>(&m_slots[handle]);
+}
+
 int OrderPool::available() const {
     return m_available;
 }

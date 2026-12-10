@@ -29,6 +29,8 @@ Both implementations expose the same core interface:
 - `placeOrder(Order&)`: submit a new limit order; matches against the resting
   book using price-time priority, and rests any unfilled remainder.
 - `cancelOrder(uint64_t id)`: cancel a resting order by id.
+- `modifyOrder(uint64_t id, int64_t newPrice, uint64_t newQty)`: modify a
+  resting order by id.
 - `getBestBuyPrice()` / `getBestSellPrice()`: top-of-book price queries.
 - `getBidsAtPrice(price)` / `getAsksAtPrice(price)`: depth queries at a
   specific price level.
@@ -51,6 +53,8 @@ performance reference point.
 - **Time priority:** FIFO via `std::deque` order.
 - **Cancellation:** linear search/erase within a price level's deque; O(n)
   at that level.
+- **Modification:** similar to cancellation; O(n) linear search/modify within
+  a price level's deque.
 - **Best price:** `std::map::begin()` is effectively free, since the tree
   maintains a cached leftmost/rightmost pointer incrementally on every
   insert/erase.
@@ -76,6 +80,7 @@ two weak points: O(log n) price-level lookup and O(n) cancellation.
   removal from anywhere in the chain (not just the ends).
 - **Cancellation:** O(1) — an `unordered_map<id, poolIndex>` gives O(1)
   lookup, and the intrusive list gives O(1) unlink.
+- **Modification:** Also O(1), for the same reason as cancellation.
 - **Best price:** a cached `m_bestBid`/`m_bestAsk`, updated in O(1) on
   insert. When the current best price level empties out, a bitmap of
   occupied price levels (one bit per tick, scanned via `std::countr_zero`/
@@ -167,26 +172,26 @@ sudo cpupower frequency-set --governor performance
 
 | Implementation | Variant | Depth | Time | Speedup vs naive |
 |---|---|---:|---:|---:|
-| naive | narrow_range | 100 | 105.0 ns | — |
+| naive | narrow_range | 100 | 113.0 ns | — |
 | naive | narrow_range | 1,000 | 123.0 ns | — |
-| naive | narrow_range | 10,000 | 120.0 ns | — |
-| naive | narrow_range | 100,000 | 114.0 ns | — |
-| naive | narrow_range | 1,000,000 | 108.0 ns | — |
-| naive | wide_range | 100 | 85.0 ns | — |
-| naive | wide_range | 1,000 | 124.0 ns | — |
-| naive | wide_range | 10,000 | 197.0 ns | — |
-| naive | wide_range | 100,000 | 568.0 ns | — |
-| naive | wide_range | 1,000,000 | 568.0 ns | — |
-| optimized | narrow_range | 100 | 16.4 ns | 6.4× |
-| optimized | narrow_range | 1,000 | 15.4 ns | 8.0× |
-| optimized | narrow_range | 10,000 | 18.2 ns | 6.6× |
-| optimized | narrow_range | 100,000 | 18.7 ns | 6.1× |
-| optimized | narrow_range | 1,000,000 | 21.6 ns | 5.0× |
-| optimized | wide_range | 100 | 23.6 ns | 3.6× |
-| optimized | wide_range | 1,000 | 20.2 ns | 6.1× |
-| optimized | wide_range | 10,000 | 20.7 ns | 9.5× |
-| optimized | wide_range | 100,000 | 48.2 ns | 11.8× |
-| optimized | wide_range | 1,000,000 | 102.0 ns | 5.6× |
+| naive | narrow_range | 10,000 | 129.0 ns | — |
+| naive | narrow_range | 100,000 | 124.0 ns | — |
+| naive | narrow_range | 1,000,000 | 110.0 ns | — |
+| naive | wide_range | 100 | 103.0 ns | — |
+| naive | wide_range | 1,000 | 131.0 ns | — |
+| naive | wide_range | 10,000 | 209.0 ns | — |
+| naive | wide_range | 100,000 | 501.0 ns | — |
+| naive | wide_range | 1,000,000 | 582.0 ns | — |
+| optimized | narrow_range | 100 | 16.0 ns | 7.1× |
+| optimized | narrow_range | 1,000 | 15.7 ns | 7.8× |
+| optimized | narrow_range | 10,000 | 18.5 ns | 7.0× |
+| optimized | narrow_range | 100,000 | 18.3 ns | 6.8× |
+| optimized | narrow_range | 1,000,000 | 20.7 ns | 5.3× |
+| optimized | wide_range | 100 | 20.5 ns | 5.0× |
+| optimized | wide_range | 1,000 | 18.4 ns | 7.1× |
+| optimized | wide_range | 10,000 | 19.5 ns | 10.7× |
+| optimized | wide_range | 100,000 | 46.3 ns | 10.8× |
+| optimized | wide_range | 1,000,000 | 91.0 ns | 6.4× |
 
 </details>
 
@@ -195,26 +200,26 @@ sudo cpupower frequency-set --governor performance
 
 | Implementation | Variant | Depth | Time | Speedup vs naive |
 |---|---|---:|---:|---:|
-| naive | narrow_range | 100 | 83.3 ns | — |
-| naive | narrow_range | 1,000 | 116.0 ns | — |
-| naive | narrow_range | 10,000 | 113.0 ns | — |
-| naive | narrow_range | 100,000 | 112.0 ns | — |
-| naive | narrow_range | 1,000,000 | 112.0 ns | — |
-| naive | wide_range | 100 | 83.5 ns | — |
-| naive | wide_range | 1,000 | 123.0 ns | — |
-| naive | wide_range | 10,000 | 204.0 ns | — |
-| naive | wide_range | 100,000 | 486.0 ns | — |
-| naive | wide_range | 1,000,000 | 622.0 ns | — |
-| optimized | narrow_range | 100 | 16.2 ns | 5.1× |
-| optimized | narrow_range | 1,000 | 15.5 ns | 7.5× |
-| optimized | narrow_range | 10,000 | 18.2 ns | 6.2× |
-| optimized | narrow_range | 100,000 | 20.5 ns | 5.5× |
-| optimized | narrow_range | 1,000,000 | 21.3 ns | 5.3× |
-| optimized | wide_range | 100 | 27.1 ns | 3.1× |
-| optimized | wide_range | 1,000 | 20.2 ns | 6.1× |
-| optimized | wide_range | 10,000 | 20.8 ns | 9.8× |
-| optimized | wide_range | 100,000 | 51.9 ns | 9.4× |
-| optimized | wide_range | 1,000,000 | 101.0 ns | 6.2× |
+| naive | narrow_range | 100 | 102.0 ns | — |
+| naive | narrow_range | 1,000 | 119.0 ns | — |
+| naive | narrow_range | 10,000 | 121.0 ns | — |
+| naive | narrow_range | 100,000 | 118.0 ns | — |
+| naive | narrow_range | 1,000,000 | 110.0 ns | — |
+| naive | wide_range | 100 | 105.0 ns | — |
+| naive | wide_range | 1,000 | 146.0 ns | — |
+| naive | wide_range | 10,000 | 206.0 ns | — |
+| naive | wide_range | 100,000 | 488.0 ns | — |
+| naive | wide_range | 1,000,000 | 578.0 ns | — |
+| optimized | narrow_range | 100 | 16.1 ns | 6.3× |
+| optimized | narrow_range | 1,000 | 15.9 ns | 7.5× |
+| optimized | narrow_range | 10,000 | 18.6 ns | 6.5× |
+| optimized | narrow_range | 100,000 | 18.2 ns | 6.5× |
+| optimized | narrow_range | 1,000,000 | 20.9 ns | 5.3× |
+| optimized | wide_range | 100 | 21.2 ns | 5.0× |
+| optimized | wide_range | 1,000 | 19.1 ns | 7.6× |
+| optimized | wide_range | 10,000 | 19.9 ns | 10.4× |
+| optimized | wide_range | 100,000 | 45.8 ns | 10.7× |
+| optimized | wide_range | 1,000,000 | 91.0 ns | 6.4× |
 
 </details>
 
@@ -223,26 +228,26 @@ sudo cpupower frequency-set --governor performance
 
 | Implementation | Variant | Depth | Time | Speedup vs naive |
 |---|---|---:|---:|---:|
-| naive | varied_qty | 100 | 59.2 ns | — |
-| naive | varied_qty | 1,000 | 60.0 ns | — |
-| naive | varied_qty | 10,000 | 58.6 ns | — |
-| naive | varied_qty | 100,000 | 48.2 ns | — |
-| naive | varied_qty | 1,000,000 | 152.0 ns | — |
-| naive | fixed_qty | 100 | 36.7 ns | — |
-| naive | fixed_qty | 1,000 | 37.4 ns | — |
-| naive | fixed_qty | 10,000 | 38.0 ns | — |
-| naive | fixed_qty | 100,000 | 38.8 ns | — |
-| naive | fixed_qty | 1,000,000 | 150.0 ns | — |
-| optimized | varied_qty | 100 | 32.6 ns | 1.8× |
-| optimized | varied_qty | 1,000 | 30.8 ns | 1.9× |
-| optimized | varied_qty | 10,000 | 33.4 ns | 1.8× |
-| optimized | varied_qty | 100,000 | 56.0 ns | 0.9× |
-| optimized | varied_qty | 1,000,000 | 200.0 ns | 0.8× |
-| optimized | fixed_qty | 100 | 24.5 ns | 1.5× |
-| optimized | fixed_qty | 1,000 | 22.5 ns | 1.7× |
-| optimized | fixed_qty | 10,000 | 27.2 ns | 1.4× |
-| optimized | fixed_qty | 100,000 | 51.2 ns | 0.8× |
-| optimized | fixed_qty | 1,000,000 | 187.0 ns | 0.8× |
+| naive | varied_qty | 100 | 66.6 ns | — |
+| naive | varied_qty | 1,000 | 65.4 ns | — |
+| naive | varied_qty | 10,000 | 63.1 ns | — |
+| naive | varied_qty | 100,000 | 49.4 ns | — |
+| naive | varied_qty | 1,000,000 | 157.0 ns | — |
+| naive | fixed_qty | 100 | 39.9 ns | — |
+| naive | fixed_qty | 1,000 | 42.3 ns | — |
+| naive | fixed_qty | 10,000 | 39.9 ns | — |
+| naive | fixed_qty | 100,000 | 40.3 ns | — |
+| naive | fixed_qty | 1,000,000 | 144.0 ns | — |
+| optimized | varied_qty | 100 | 31.8 ns | 2.1× |
+| optimized | varied_qty | 1,000 | 29.8 ns | 2.2× |
+| optimized | varied_qty | 10,000 | 33.1 ns | 1.9× |
+| optimized | varied_qty | 100,000 | 54.1 ns | 0.9× |
+| optimized | varied_qty | 1,000,000 | 195.0 ns | 0.8× |
+| optimized | fixed_qty | 100 | 23.9 ns | 1.7× |
+| optimized | fixed_qty | 1,000 | 21.8 ns | 1.9× |
+| optimized | fixed_qty | 10,000 | 26.8 ns | 1.5× |
+| optimized | fixed_qty | 100,000 | 56.5 ns | 0.7× |
+| optimized | fixed_qty | 1,000,000 | 211.0 ns | 0.7× |
 
 </details>
 
@@ -251,26 +256,26 @@ sudo cpupower frequency-set --governor performance
 
 | Implementation | Variant | Depth | Time | Speedup vs naive |
 |---|---|---:|---:|---:|
-| naive | varied_qty | 100 | 57.7 ns | — |
-| naive | varied_qty | 1,000 | 59.5 ns | — |
-| naive | varied_qty | 10,000 | 56.5 ns | — |
-| naive | varied_qty | 100,000 | 44.0 ns | — |
-| naive | varied_qty | 1,000,000 | 144.0 ns | — |
-| naive | fixed_qty | 100 | 36.8 ns | — |
-| naive | fixed_qty | 1,000 | 37.0 ns | — |
-| naive | fixed_qty | 10,000 | 35.8 ns | — |
-| naive | fixed_qty | 100,000 | 39.7 ns | — |
-| naive | fixed_qty | 1,000,000 | 148.0 ns | — |
-| optimized | varied_qty | 100 | 53.9 ns | 1.1× |
-| optimized | varied_qty | 1,000 | 32.2 ns | 1.8× |
-| optimized | varied_qty | 10,000 | 33.1 ns | 1.7× |
-| optimized | varied_qty | 100,000 | 56.6 ns | 0.8× |
-| optimized | varied_qty | 1,000,000 | 198.0 ns | 0.7× |
-| optimized | fixed_qty | 100 | 82.5 ns | 0.4× |
-| optimized | fixed_qty | 1,000 | 37.1 ns | 1.0× |
-| optimized | fixed_qty | 10,000 | 26.7 ns | 1.3× |
-| optimized | fixed_qty | 100,000 | 50.9 ns | 0.8× |
-| optimized | fixed_qty | 1,000,000 | 195.0 ns | 0.8× |
+| naive | varied_qty | 100 | 66.4 ns | — |
+| naive | varied_qty | 1,000 | 65.3 ns | — |
+| naive | varied_qty | 10,000 | 63.1 ns | — |
+| naive | varied_qty | 100,000 | 51.0 ns | — |
+| naive | varied_qty | 1,000,000 | 167.0 ns | — |
+| naive | fixed_qty | 100 | 39.5 ns | — |
+| naive | fixed_qty | 1,000 | 41.6 ns | — |
+| naive | fixed_qty | 10,000 | 40.3 ns | — |
+| naive | fixed_qty | 100,000 | 41.0 ns | — |
+| naive | fixed_qty | 1,000,000 | 145.0 ns | — |
+| optimized | varied_qty | 100 | 53.6 ns | 1.2× |
+| optimized | varied_qty | 1,000 | 32.0 ns | 2.0× |
+| optimized | varied_qty | 10,000 | 33.4 ns | 1.9× |
+| optimized | varied_qty | 100,000 | 54.0 ns | 0.9× |
+| optimized | varied_qty | 1,000,000 | 192.0 ns | 0.9× |
+| optimized | fixed_qty | 100 | 67.3 ns | 0.6× |
+| optimized | fixed_qty | 1,000 | 26.6 ns | 1.6× |
+| optimized | fixed_qty | 10,000 | 27.4 ns | 1.5× |
+| optimized | fixed_qty | 100,000 | 56.1 ns | 0.7× |
+| optimized | fixed_qty | 1,000,000 | 210.0 ns | 0.7× |
 
 </details>
 
@@ -279,166 +284,126 @@ sudo cpupower frequency-set --governor performance
 
 | Implementation | Variant | Depth | Match % | Time | Speedup vs naive |
 |---|---|---:|---:|---:|---:|
-| naive | narrow_range varied_qty | 100 | 0% | 93.1 ns | — |
-| naive | narrow_range varied_qty | 1,000 | 0% | 115.0 ns | — |
-| naive | narrow_range varied_qty | 10,000 | 0% | 155.0 ns | — |
-| naive | narrow_range varied_qty | 100,000 | 0% | 268.0 ns | — |
-| naive | narrow_range varied_qty | 1,000,000 | 0% | 227.0 ns | — |
-| naive | narrow_range varied_qty | 100 | 30% | 74.9 ns | — |
-| naive | narrow_range varied_qty | 1,000 | 30% | 90.8 ns | — |
-| naive | narrow_range varied_qty | 10,000 | 30% | 133.0 ns | — |
-| naive | narrow_range varied_qty | 100,000 | 30% | 197.0 ns | — |
-| naive | narrow_range varied_qty | 1,000,000 | 30% | 135.0 ns | — |
-| naive | narrow_range varied_qty | 100 | 70% | 54.4 ns | — |
-| naive | narrow_range varied_qty | 1,000 | 70% | 58.4 ns | — |
-| naive | narrow_range varied_qty | 10,000 | 70% | 78.6 ns | — |
-| naive | narrow_range varied_qty | 100,000 | 70% | 105.0 ns | — |
-| naive | narrow_range varied_qty | 1,000,000 | 70% | 84.5 ns | — |
-| naive | narrow_range varied_qty | 100 | 100% | 23.5 ns | — |
-| naive | narrow_range varied_qty | 1,000 | 100% | 20.2 ns | — |
-| naive | narrow_range varied_qty | 10,000 | 100% | 21.4 ns | — |
-| naive | narrow_range varied_qty | 100,000 | 100% | 19.6 ns | — |
-| naive | narrow_range varied_qty | 1,000,000 | 100% | 20.7 ns | — |
-| naive | narrow_range fixed_qty | 100 | 0% | 78.0 ns | — |
-| naive | narrow_range fixed_qty | 1,000 | 0% | 114.0 ns | — |
-| naive | narrow_range fixed_qty | 10,000 | 0% | 155.0 ns | — |
-| naive | narrow_range fixed_qty | 100,000 | 0% | 268.0 ns | — |
-| naive | narrow_range fixed_qty | 1,000,000 | 0% | 223.0 ns | — |
-| naive | narrow_range fixed_qty | 100 | 30% | 74.1 ns | — |
-| naive | narrow_range fixed_qty | 1,000 | 30% | 88.8 ns | — |
-| naive | narrow_range fixed_qty | 10,000 | 30% | 131.0 ns | — |
-| naive | narrow_range fixed_qty | 100,000 | 30% | 196.0 ns | — |
-| naive | narrow_range fixed_qty | 1,000,000 | 30% | 130.0 ns | — |
-| naive | narrow_range fixed_qty | 100 | 70% | 49.1 ns | — |
-| naive | narrow_range fixed_qty | 1,000 | 70% | 52.5 ns | — |
-| naive | narrow_range fixed_qty | 10,000 | 70% | 74.2 ns | — |
-| naive | narrow_range fixed_qty | 100,000 | 70% | 101.0 ns | — |
-| naive | narrow_range fixed_qty | 1,000,000 | 70% | 77.3 ns | — |
-| naive | narrow_range fixed_qty | 100 | 100% | 11.6 ns | — |
-| naive | narrow_range fixed_qty | 1,000 | 100% | 10.1 ns | — |
-| naive | narrow_range fixed_qty | 10,000 | 100% | 9.9 ns | — |
-| naive | narrow_range fixed_qty | 100,000 | 100% | 13.6 ns | — |
-| naive | narrow_range fixed_qty | 1,000,000 | 100% | 17.3 ns | — |
-| naive | wide_range varied_qty | 100 | 0% | 79.6 ns | — |
-| naive | wide_range varied_qty | 1,000 | 0% | 115.0 ns | — |
-| naive | wide_range varied_qty | 10,000 | 0% | 161.0 ns | — |
-| naive | wide_range varied_qty | 100,000 | 0% | 351.0 ns | — |
-| naive | wide_range varied_qty | 1,000,000 | 0% | 532.0 ns | — |
-| naive | wide_range varied_qty | 100 | 30% | 69.0 ns | — |
-| naive | wide_range varied_qty | 1,000 | 30% | 91.5 ns | — |
-| naive | wide_range varied_qty | 10,000 | 30% | 136.0 ns | — |
-| naive | wide_range varied_qty | 100,000 | 30% | 253.0 ns | — |
-| naive | wide_range varied_qty | 1,000,000 | 30% | 298.0 ns | — |
-| naive | wide_range varied_qty | 100 | 70% | 54.8 ns | — |
-| naive | wide_range varied_qty | 1,000 | 70% | 58.9 ns | — |
-| naive | wide_range varied_qty | 10,000 | 70% | 79.5 ns | — |
-| naive | wide_range varied_qty | 100,000 | 70% | 123.0 ns | — |
-| naive | wide_range varied_qty | 1,000,000 | 70% | 129.0 ns | — |
-| naive | wide_range varied_qty | 100 | 100% | 23.4 ns | — |
-| naive | wide_range varied_qty | 1,000 | 100% | 20.5 ns | — |
-| naive | wide_range varied_qty | 10,000 | 100% | 21.5 ns | — |
-| naive | wide_range varied_qty | 100,000 | 100% | 19.5 ns | — |
-| naive | wide_range varied_qty | 1,000,000 | 100% | 22.0 ns | — |
-| naive | wide_range fixed_qty | 100 | 0% | 79.9 ns | — |
-| naive | wide_range fixed_qty | 1,000 | 0% | 132.0 ns | — |
-| naive | wide_range fixed_qty | 10,000 | 0% | 159.0 ns | — |
-| naive | wide_range fixed_qty | 100,000 | 0% | 351.0 ns | — |
-| naive | wide_range fixed_qty | 1,000,000 | 0% | 504.0 ns | — |
-| naive | wide_range fixed_qty | 100 | 30% | 68.0 ns | — |
-| naive | wide_range fixed_qty | 1,000 | 30% | 100.0 ns | — |
-| naive | wide_range fixed_qty | 10,000 | 30% | 133.0 ns | — |
-| naive | wide_range fixed_qty | 100,000 | 30% | 248.0 ns | — |
-| naive | wide_range fixed_qty | 1,000,000 | 30% | 293.0 ns | — |
-| naive | wide_range fixed_qty | 100 | 70% | 48.6 ns | — |
-| naive | wide_range fixed_qty | 1,000 | 70% | 52.7 ns | — |
-| naive | wide_range fixed_qty | 10,000 | 70% | 73.8 ns | — |
-| naive | wide_range fixed_qty | 100,000 | 70% | 120.0 ns | — |
-| naive | wide_range fixed_qty | 1,000,000 | 70% | 124.0 ns | — |
-| naive | wide_range fixed_qty | 100 | 100% | 11.8 ns | — |
-| naive | wide_range fixed_qty | 1,000 | 100% | 10.5 ns | — |
-| naive | wide_range fixed_qty | 10,000 | 100% | 10.2 ns | — |
-| naive | wide_range fixed_qty | 100,000 | 100% | 13.7 ns | — |
-| naive | wide_range fixed_qty | 1,000,000 | 100% | 17.7 ns | — |
-| optimized | narrow_range varied_qty | 100 | 0% | 17.4 ns | 5.4× |
-| optimized | narrow_range varied_qty | 1,000 | 0% | 15.6 ns | 7.4× |
-| optimized | narrow_range varied_qty | 10,000 | 0% | 17.0 ns | 9.1× |
-| optimized | narrow_range varied_qty | 100,000 | 0% | 26.0 ns | 10.3× |
-| optimized | narrow_range varied_qty | 1,000,000 | 0% | 46.7 ns | 4.9× |
-| optimized | narrow_range varied_qty | 100 | 30% | 21.7 ns | 3.5× |
-| optimized | narrow_range varied_qty | 1,000 | 30% | 20.5 ns | 4.4× |
-| optimized | narrow_range varied_qty | 10,000 | 30% | 22.3 ns | 6.0× |
-| optimized | narrow_range varied_qty | 100,000 | 30% | 28.5 ns | 6.9× |
-| optimized | narrow_range varied_qty | 1,000,000 | 30% | 48.7 ns | 2.8× |
-| optimized | narrow_range varied_qty | 100 | 70% | 26.8 ns | 2.0× |
-| optimized | narrow_range varied_qty | 1,000 | 70% | 26.3 ns | 2.2× |
-| optimized | narrow_range varied_qty | 10,000 | 70% | 27.7 ns | 2.8× |
-| optimized | narrow_range varied_qty | 100,000 | 70% | 34.9 ns | 3.0× |
-| optimized | narrow_range varied_qty | 1,000,000 | 70% | 73.4 ns | 1.2× |
-| optimized | narrow_range varied_qty | 100 | 100% | 27.1 ns | 0.9× |
-| optimized | narrow_range varied_qty | 1,000 | 100% | 22.3 ns | 0.9× |
-| optimized | narrow_range varied_qty | 10,000 | 100% | 22.2 ns | 1.0× |
-| optimized | narrow_range varied_qty | 100,000 | 100% | 22.9 ns | 0.9× |
-| optimized | narrow_range varied_qty | 1,000,000 | 100% | 22.7 ns | 0.9× |
-| optimized | narrow_range fixed_qty | 100 | 0% | 18.0 ns | 4.3× |
-| optimized | narrow_range fixed_qty | 1,000 | 0% | 16.0 ns | 7.1× |
-| optimized | narrow_range fixed_qty | 10,000 | 0% | 17.1 ns | 9.1× |
-| optimized | narrow_range fixed_qty | 100,000 | 0% | 25.5 ns | 10.5× |
-| optimized | narrow_range fixed_qty | 1,000,000 | 0% | 47.7 ns | 4.7× |
-| optimized | narrow_range fixed_qty | 100 | 30% | 19.8 ns | 3.7× |
-| optimized | narrow_range fixed_qty | 1,000 | 30% | 18.3 ns | 4.9× |
-| optimized | narrow_range fixed_qty | 10,000 | 30% | 20.6 ns | 6.4× |
-| optimized | narrow_range fixed_qty | 100,000 | 30% | 27.8 ns | 7.1× |
-| optimized | narrow_range fixed_qty | 1,000,000 | 30% | 49.8 ns | 2.6× |
-| optimized | narrow_range fixed_qty | 100 | 70% | 20.3 ns | 2.4× |
-| optimized | narrow_range fixed_qty | 1,000 | 70% | 19.7 ns | 2.7× |
-| optimized | narrow_range fixed_qty | 10,000 | 70% | 22.5 ns | 3.3× |
-| optimized | narrow_range fixed_qty | 100,000 | 70% | 30.3 ns | 3.3× |
-| optimized | narrow_range fixed_qty | 1,000,000 | 70% | 72.9 ns | 1.1× |
-| optimized | narrow_range fixed_qty | 100 | 100% | 20.5 ns | 0.6× |
-| optimized | narrow_range fixed_qty | 1,000 | 100% | 14.8 ns | 0.7× |
-| optimized | narrow_range fixed_qty | 10,000 | 100% | 14.0 ns | 0.7× |
-| optimized | narrow_range fixed_qty | 100,000 | 100% | 14.2 ns | 1.0× |
-| optimized | narrow_range fixed_qty | 1,000,000 | 100% | 15.4 ns | 1.1× |
-| optimized | wide_range varied_qty | 100 | 0% | 28.7 ns | 2.8× |
-| optimized | wide_range varied_qty | 1,000 | 0% | 21.9 ns | 5.3× |
-| optimized | wide_range varied_qty | 10,000 | 0% | 23.9 ns | 6.7× |
-| optimized | wide_range varied_qty | 100,000 | 0% | 52.6 ns | 6.7× |
-| optimized | wide_range varied_qty | 1,000,000 | 0% | 73.4 ns | 7.2× |
-| optimized | wide_range varied_qty | 100 | 30% | 27.4 ns | 2.5× |
-| optimized | wide_range varied_qty | 1,000 | 30% | 23.6 ns | 3.9× |
-| optimized | wide_range varied_qty | 10,000 | 30% | 24.4 ns | 5.6× |
-| optimized | wide_range varied_qty | 100,000 | 30% | 41.9 ns | 6.0× |
-| optimized | wide_range varied_qty | 1,000,000 | 30% | 68.8 ns | 4.3× |
-| optimized | wide_range varied_qty | 100 | 70% | 28.4 ns | 1.9× |
-| optimized | wide_range varied_qty | 1,000 | 70% | 27.3 ns | 2.2× |
-| optimized | wide_range varied_qty | 10,000 | 70% | 28.5 ns | 2.8× |
-| optimized | wide_range varied_qty | 100,000 | 70% | 37.7 ns | 3.3× |
-| optimized | wide_range varied_qty | 1,000,000 | 70% | 74.6 ns | 1.7× |
-| optimized | wide_range varied_qty | 100 | 100% | 48.7 ns | 0.5× |
-| optimized | wide_range varied_qty | 1,000 | 100% | 25.5 ns | 0.8× |
-| optimized | wide_range varied_qty | 10,000 | 100% | 22.7 ns | 0.9× |
-| optimized | wide_range varied_qty | 100,000 | 100% | 22.6 ns | 0.9× |
-| optimized | wide_range varied_qty | 1,000,000 | 100% | 22.7 ns | 1.0× |
-| optimized | wide_range fixed_qty | 100 | 0% | 28.0 ns | 2.9× |
-| optimized | wide_range fixed_qty | 1,000 | 0% | 23.0 ns | 5.7× |
-| optimized | wide_range fixed_qty | 10,000 | 0% | 23.3 ns | 6.8× |
-| optimized | wide_range fixed_qty | 100,000 | 0% | 53.1 ns | 6.6× |
-| optimized | wide_range fixed_qty | 1,000,000 | 0% | 75.1 ns | 6.7× |
-| optimized | wide_range fixed_qty | 100 | 30% | 27.4 ns | 2.5× |
-| optimized | wide_range fixed_qty | 1,000 | 30% | 21.1 ns | 4.7× |
-| optimized | wide_range fixed_qty | 10,000 | 30% | 22.2 ns | 6.0× |
-| optimized | wide_range fixed_qty | 100,000 | 30% | 40.0 ns | 6.2× |
-| optimized | wide_range fixed_qty | 1,000,000 | 30% | 64.2 ns | 4.6× |
-| optimized | wide_range fixed_qty | 100 | 70% | 21.7 ns | 2.2× |
-| optimized | wide_range fixed_qty | 1,000 | 70% | 20.6 ns | 2.6× |
-| optimized | wide_range fixed_qty | 10,000 | 70% | 22.8 ns | 3.2× |
-| optimized | wide_range fixed_qty | 100,000 | 70% | 31.7 ns | 3.8× |
-| optimized | wide_range fixed_qty | 1,000,000 | 70% | 73.9 ns | 1.7× |
-| optimized | wide_range fixed_qty | 100 | 100% | 60.8 ns | 0.2× |
-| optimized | wide_range fixed_qty | 1,000 | 100% | 19.1 ns | 0.5× |
-| optimized | wide_range fixed_qty | 10,000 | 100% | 14.4 ns | 0.7× |
-| optimized | wide_range fixed_qty | 100,000 | 100% | 14.1 ns | 1.0× |
-| optimized | wide_range fixed_qty | 1,000,000 | 100% | 14.6 ns | 1.2× |
+| naive | narrow_range varied_qty | 100 | 25% | 84.4 ns | — |
+| naive | narrow_range varied_qty | 1,000 | 25% | 104.0 ns | — |
+| naive | narrow_range varied_qty | 10,000 | 25% | 160.0 ns | — |
+| naive | narrow_range varied_qty | 100,000 | 25% | 244.0 ns | — |
+| naive | narrow_range varied_qty | 1,000,000 | 25% | 189.0 ns | — |
+| naive | narrow_range varied_qty | 100 | 50% | 71.3 ns | — |
+| naive | narrow_range varied_qty | 1,000 | 50% | 82.4 ns | — |
+| naive | narrow_range varied_qty | 10,000 | 50% | 104.0 ns | — |
+| naive | narrow_range varied_qty | 100,000 | 50% | 143.0 ns | — |
+| naive | narrow_range varied_qty | 1,000,000 | 50% | 107.0 ns | — |
+| naive | narrow_range varied_qty | 100 | 75% | 52.7 ns | — |
+| naive | narrow_range varied_qty | 1,000 | 75% | 55.8 ns | — |
+| naive | narrow_range varied_qty | 10,000 | 75% | 73.5 ns | — |
+| naive | narrow_range varied_qty | 100,000 | 75% | 96.5 ns | — |
+| naive | narrow_range varied_qty | 1,000,000 | 75% | 77.6 ns | — |
+| naive | narrow_range fixed_qty | 100 | 25% | 80.2 ns | — |
+| naive | narrow_range fixed_qty | 1,000 | 25% | 91.0 ns | — |
+| naive | narrow_range fixed_qty | 10,000 | 25% | 163.0 ns | — |
+| naive | narrow_range fixed_qty | 100,000 | 25% | 239.0 ns | — |
+| naive | narrow_range fixed_qty | 1,000,000 | 25% | 194.0 ns | — |
+| naive | narrow_range fixed_qty | 100 | 50% | 66.7 ns | — |
+| naive | narrow_range fixed_qty | 1,000 | 50% | 77.6 ns | — |
+| naive | narrow_range fixed_qty | 10,000 | 50% | 96.4 ns | — |
+| naive | narrow_range fixed_qty | 100,000 | 50% | 139.0 ns | — |
+| naive | narrow_range fixed_qty | 1,000,000 | 50% | 101.0 ns | — |
+| naive | narrow_range fixed_qty | 100 | 75% | 47.1 ns | — |
+| naive | narrow_range fixed_qty | 1,000 | 75% | 49.8 ns | — |
+| naive | narrow_range fixed_qty | 10,000 | 75% | 65.2 ns | — |
+| naive | narrow_range fixed_qty | 100,000 | 75% | 91.0 ns | — |
+| naive | narrow_range fixed_qty | 1,000,000 | 75% | 65.3 ns | — |
+| naive | wide_range varied_qty | 100 | 25% | 79.6 ns | — |
+| naive | wide_range varied_qty | 1,000 | 25% | 101.0 ns | — |
+| naive | wide_range varied_qty | 10,000 | 25% | 163.0 ns | — |
+| naive | wide_range varied_qty | 100,000 | 25% | 234.0 ns | — |
+| naive | wide_range varied_qty | 1,000,000 | 25% | 368.0 ns | — |
+| naive | wide_range varied_qty | 100 | 50% | 70.9 ns | — |
+| naive | wide_range varied_qty | 1,000 | 50% | 81.8 ns | — |
+| naive | wide_range varied_qty | 10,000 | 50% | 106.0 ns | — |
+| naive | wide_range varied_qty | 100,000 | 50% | 176.0 ns | — |
+| naive | wide_range varied_qty | 1,000,000 | 50% | 209.0 ns | — |
+| naive | wide_range varied_qty | 100 | 75% | 52.5 ns | — |
+| naive | wide_range varied_qty | 1,000 | 75% | 55.9 ns | — |
+| naive | wide_range varied_qty | 10,000 | 75% | 74.9 ns | — |
+| naive | wide_range varied_qty | 100,000 | 75% | 110.0 ns | — |
+| naive | wide_range varied_qty | 1,000,000 | 75% | 112.0 ns | — |
+| naive | wide_range fixed_qty | 100 | 25% | 79.6 ns | — |
+| naive | wide_range fixed_qty | 1,000 | 25% | 89.5 ns | — |
+| naive | wide_range fixed_qty | 10,000 | 25% | 161.0 ns | — |
+| naive | wide_range fixed_qty | 100,000 | 25% | 235.0 ns | — |
+| naive | wide_range fixed_qty | 1,000,000 | 25% | 384.0 ns | — |
+| naive | wide_range fixed_qty | 100 | 50% | 66.8 ns | — |
+| naive | wide_range fixed_qty | 1,000 | 50% | 75.7 ns | — |
+| naive | wide_range fixed_qty | 10,000 | 50% | 102.0 ns | — |
+| naive | wide_range fixed_qty | 100,000 | 50% | 167.0 ns | — |
+| naive | wide_range fixed_qty | 1,000,000 | 50% | 191.0 ns | — |
+| naive | wide_range fixed_qty | 100 | 75% | 48.3 ns | — |
+| naive | wide_range fixed_qty | 1,000 | 75% | 51.0 ns | — |
+| naive | wide_range fixed_qty | 10,000 | 75% | 69.7 ns | — |
+| naive | wide_range fixed_qty | 100,000 | 75% | 106.0 ns | — |
+| naive | wide_range fixed_qty | 1,000,000 | 75% | 107.0 ns | — |
+| optimized | narrow_range varied_qty | 100 | 25% | 21.1 ns | 4.0× |
+| optimized | narrow_range varied_qty | 1,000 | 25% | 19.6 ns | 5.3× |
+| optimized | narrow_range varied_qty | 10,000 | 25% | 22.4 ns | 7.1× |
+| optimized | narrow_range varied_qty | 100,000 | 25% | 31.6 ns | 7.7× |
+| optimized | narrow_range varied_qty | 1,000,000 | 25% | 49.3 ns | 3.8× |
+| optimized | narrow_range varied_qty | 100 | 50% | 25.1 ns | 2.8× |
+| optimized | narrow_range varied_qty | 1,000 | 50% | 23.6 ns | 3.5× |
+| optimized | narrow_range varied_qty | 10,000 | 50% | 25.2 ns | 4.1× |
+| optimized | narrow_range varied_qty | 100,000 | 50% | 28.5 ns | 5.0× |
+| optimized | narrow_range varied_qty | 1,000,000 | 50% | 46.8 ns | 2.3× |
+| optimized | narrow_range varied_qty | 100 | 75% | 26.9 ns | 2.0× |
+| optimized | narrow_range varied_qty | 1,000 | 75% | 26.2 ns | 2.1× |
+| optimized | narrow_range varied_qty | 10,000 | 75% | 27.2 ns | 2.7× |
+| optimized | narrow_range varied_qty | 100,000 | 75% | 35.1 ns | 2.7× |
+| optimized | narrow_range varied_qty | 1,000,000 | 75% | 72.5 ns | 1.1× |
+| optimized | narrow_range fixed_qty | 100 | 25% | 19.1 ns | 4.2× |
+| optimized | narrow_range fixed_qty | 1,000 | 25% | 17.7 ns | 5.1× |
+| optimized | narrow_range fixed_qty | 10,000 | 25% | 20.1 ns | 8.1× |
+| optimized | narrow_range fixed_qty | 100,000 | 25% | 28.5 ns | 8.4× |
+| optimized | narrow_range fixed_qty | 1,000,000 | 25% | 45.8 ns | 4.2× |
+| optimized | narrow_range fixed_qty | 100 | 50% | 21.0 ns | 3.2× |
+| optimized | narrow_range fixed_qty | 1,000 | 50% | 19.4 ns | 4.0× |
+| optimized | narrow_range fixed_qty | 10,000 | 50% | 21.9 ns | 4.4× |
+| optimized | narrow_range fixed_qty | 100,000 | 50% | 24.4 ns | 5.7× |
+| optimized | narrow_range fixed_qty | 1,000,000 | 50% | 34.4 ns | 2.9× |
+| optimized | narrow_range fixed_qty | 100 | 75% | 19.7 ns | 2.4× |
+| optimized | narrow_range fixed_qty | 1,000 | 75% | 20.2 ns | 2.5× |
+| optimized | narrow_range fixed_qty | 10,000 | 75% | 22.4 ns | 2.9× |
+| optimized | narrow_range fixed_qty | 100,000 | 75% | 29.7 ns | 3.1× |
+| optimized | narrow_range fixed_qty | 1,000,000 | 75% | 71.4 ns | 0.9× |
+| optimized | wide_range varied_qty | 100 | 25% | 23.9 ns | 3.3× |
+| optimized | wide_range varied_qty | 1,000 | 25% | 21.5 ns | 4.7× |
+| optimized | wide_range varied_qty | 10,000 | 25% | 23.5 ns | 6.9× |
+| optimized | wide_range varied_qty | 100,000 | 25% | 44.9 ns | 5.2× |
+| optimized | wide_range varied_qty | 1,000,000 | 25% | 64.6 ns | 5.7× |
+| optimized | wide_range varied_qty | 100 | 50% | 26.1 ns | 2.7× |
+| optimized | wide_range varied_qty | 1,000 | 50% | 24.1 ns | 3.4× |
+| optimized | wide_range varied_qty | 10,000 | 50% | 25.9 ns | 4.1× |
+| optimized | wide_range varied_qty | 100,000 | 50% | 37.4 ns | 4.7× |
+| optimized | wide_range varied_qty | 1,000,000 | 50% | 54.7 ns | 3.8× |
+| optimized | wide_range varied_qty | 100 | 75% | 27.4 ns | 1.9× |
+| optimized | wide_range varied_qty | 1,000 | 75% | 27.1 ns | 2.1× |
+| optimized | wide_range varied_qty | 10,000 | 75% | 28.0 ns | 2.7× |
+| optimized | wide_range varied_qty | 100,000 | 75% | 39.5 ns | 2.8× |
+| optimized | wide_range varied_qty | 1,000,000 | 75% | 73.3 ns | 1.5× |
+| optimized | wide_range fixed_qty | 100 | 25% | 21.7 ns | 3.7× |
+| optimized | wide_range fixed_qty | 1,000 | 25% | 19.7 ns | 4.5× |
+| optimized | wide_range fixed_qty | 10,000 | 25% | 21.2 ns | 7.6× |
+| optimized | wide_range fixed_qty | 100,000 | 25% | 43.7 ns | 5.4× |
+| optimized | wide_range fixed_qty | 1,000,000 | 25% | 65.4 ns | 5.9× |
+| optimized | wide_range fixed_qty | 100 | 50% | 21.7 ns | 3.1× |
+| optimized | wide_range fixed_qty | 1,000 | 50% | 20.2 ns | 3.7× |
+| optimized | wide_range fixed_qty | 10,000 | 50% | 22.2 ns | 4.6× |
+| optimized | wide_range fixed_qty | 100,000 | 50% | 28.1 ns | 5.9× |
+| optimized | wide_range fixed_qty | 1,000,000 | 50% | 50.6 ns | 3.8× |
+| optimized | wide_range fixed_qty | 100 | 75% | 19.8 ns | 2.4× |
+| optimized | wide_range fixed_qty | 1,000 | 75% | 19.9 ns | 2.6× |
+| optimized | wide_range fixed_qty | 10,000 | 75% | 22.8 ns | 3.1× |
+| optimized | wide_range fixed_qty | 100,000 | 75% | 32.6 ns | 3.3× |
+| optimized | wide_range fixed_qty | 1,000,000 | 75% | 71.8 ns | 1.5× |
 
 </details>
 
@@ -447,166 +412,126 @@ sudo cpupower frequency-set --governor performance
 
 | Implementation | Variant | Depth | Match % | Time | Speedup vs naive |
 |---|---|---:|---:|---:|---:|
-| naive | narrow_range varied_qty | 100 | 0% | 94.2 ns | — |
-| naive | narrow_range varied_qty | 1,000 | 0% | 135.0 ns | — |
-| naive | narrow_range varied_qty | 10,000 | 0% | 155.0 ns | — |
-| naive | narrow_range varied_qty | 100,000 | 0% | 264.0 ns | — |
-| naive | narrow_range varied_qty | 1,000,000 | 0% | 229.0 ns | — |
-| naive | narrow_range varied_qty | 100 | 30% | 70.7 ns | — |
-| naive | narrow_range varied_qty | 1,000 | 30% | 91.9 ns | — |
-| naive | narrow_range varied_qty | 10,000 | 30% | 133.0 ns | — |
-| naive | narrow_range varied_qty | 100,000 | 30% | 172.0 ns | — |
-| naive | narrow_range varied_qty | 1,000,000 | 30% | 134.0 ns | — |
-| naive | narrow_range varied_qty | 100 | 70% | 55.0 ns | — |
-| naive | narrow_range varied_qty | 1,000 | 70% | 59.3 ns | — |
-| naive | narrow_range varied_qty | 10,000 | 70% | 78.2 ns | — |
-| naive | narrow_range varied_qty | 100,000 | 70% | 104.0 ns | — |
-| naive | narrow_range varied_qty | 1,000,000 | 70% | 84.5 ns | — |
-| naive | narrow_range varied_qty | 100 | 100% | 24.0 ns | — |
-| naive | narrow_range varied_qty | 1,000 | 100% | 20.7 ns | — |
-| naive | narrow_range varied_qty | 10,000 | 100% | 22.0 ns | — |
-| naive | narrow_range varied_qty | 100,000 | 100% | 20.1 ns | — |
-| naive | narrow_range varied_qty | 1,000,000 | 100% | 21.8 ns | — |
-| naive | narrow_range fixed_qty | 100 | 0% | 80.3 ns | — |
-| naive | narrow_range fixed_qty | 1,000 | 0% | 115.0 ns | — |
-| naive | narrow_range fixed_qty | 10,000 | 0% | 155.0 ns | — |
-| naive | narrow_range fixed_qty | 100,000 | 0% | 265.0 ns | — |
-| naive | narrow_range fixed_qty | 1,000,000 | 0% | 221.0 ns | — |
-| naive | narrow_range fixed_qty | 100 | 30% | 82.9 ns | — |
-| naive | narrow_range fixed_qty | 1,000 | 30% | 89.7 ns | — |
-| naive | narrow_range fixed_qty | 10,000 | 30% | 130.0 ns | — |
-| naive | narrow_range fixed_qty | 100,000 | 30% | 170.0 ns | — |
-| naive | narrow_range fixed_qty | 1,000,000 | 30% | 136.0 ns | — |
-| naive | narrow_range fixed_qty | 100 | 70% | 50.7 ns | — |
-| naive | narrow_range fixed_qty | 1,000 | 70% | 54.4 ns | — |
-| naive | narrow_range fixed_qty | 10,000 | 70% | 74.2 ns | — |
-| naive | narrow_range fixed_qty | 100,000 | 70% | 104.0 ns | — |
-| naive | narrow_range fixed_qty | 1,000,000 | 70% | 79.9 ns | — |
-| naive | narrow_range fixed_qty | 100 | 100% | 11.9 ns | — |
-| naive | narrow_range fixed_qty | 1,000 | 100% | 10.3 ns | — |
-| naive | narrow_range fixed_qty | 10,000 | 100% | 10.1 ns | — |
-| naive | narrow_range fixed_qty | 100,000 | 100% | 13.7 ns | — |
-| naive | narrow_range fixed_qty | 1,000,000 | 100% | 17.5 ns | — |
-| naive | wide_range varied_qty | 100 | 0% | 91.7 ns | — |
-| naive | wide_range varied_qty | 1,000 | 0% | 117.0 ns | — |
-| naive | wide_range varied_qty | 10,000 | 0% | 159.0 ns | — |
-| naive | wide_range varied_qty | 100,000 | 0% | 359.0 ns | — |
-| naive | wide_range varied_qty | 1,000,000 | 0% | 511.0 ns | — |
-| naive | wide_range varied_qty | 100 | 30% | 81.1 ns | — |
-| naive | wide_range varied_qty | 1,000 | 30% | 99.5 ns | — |
-| naive | wide_range varied_qty | 10,000 | 30% | 135.0 ns | — |
-| naive | wide_range varied_qty | 100,000 | 30% | 250.0 ns | — |
-| naive | wide_range varied_qty | 1,000,000 | 30% | 302.0 ns | — |
-| naive | wide_range varied_qty | 100 | 70% | 59.5 ns | — |
-| naive | wide_range varied_qty | 1,000 | 70% | 59.4 ns | — |
-| naive | wide_range varied_qty | 10,000 | 70% | 79.6 ns | — |
-| naive | wide_range varied_qty | 100,000 | 70% | 120.0 ns | — |
-| naive | wide_range varied_qty | 1,000,000 | 70% | 127.0 ns | — |
-| naive | wide_range varied_qty | 100 | 100% | 24.0 ns | — |
-| naive | wide_range varied_qty | 1,000 | 100% | 20.7 ns | — |
-| naive | wide_range varied_qty | 10,000 | 100% | 21.7 ns | — |
-| naive | wide_range varied_qty | 100,000 | 100% | 20.2 ns | — |
-| naive | wide_range varied_qty | 1,000,000 | 100% | 22.6 ns | — |
-| naive | wide_range fixed_qty | 100 | 0% | 92.7 ns | — |
-| naive | wide_range fixed_qty | 1,000 | 0% | 115.0 ns | — |
-| naive | wide_range fixed_qty | 10,000 | 0% | 158.0 ns | — |
-| naive | wide_range fixed_qty | 100,000 | 0% | 351.0 ns | — |
-| naive | wide_range fixed_qty | 1,000,000 | 0% | 451.0 ns | — |
-| naive | wide_range fixed_qty | 100 | 30% | 73.8 ns | — |
-| naive | wide_range fixed_qty | 1,000 | 30% | 98.3 ns | — |
-| naive | wide_range fixed_qty | 10,000 | 30% | 135.0 ns | — |
-| naive | wide_range fixed_qty | 100,000 | 30% | 258.0 ns | — |
-| naive | wide_range fixed_qty | 1,000,000 | 30% | 304.0 ns | — |
-| naive | wide_range fixed_qty | 100 | 70% | 50.2 ns | — |
-| naive | wide_range fixed_qty | 1,000 | 70% | 54.2 ns | — |
-| naive | wide_range fixed_qty | 10,000 | 70% | 74.1 ns | — |
-| naive | wide_range fixed_qty | 100,000 | 70% | 119.0 ns | — |
-| naive | wide_range fixed_qty | 1,000,000 | 70% | 125.0 ns | — |
-| naive | wide_range fixed_qty | 100 | 100% | 12.1 ns | — |
-| naive | wide_range fixed_qty | 1,000 | 100% | 10.5 ns | — |
-| naive | wide_range fixed_qty | 10,000 | 100% | 10.0 ns | — |
-| naive | wide_range fixed_qty | 100,000 | 100% | 13.8 ns | — |
-| naive | wide_range fixed_qty | 1,000,000 | 100% | 17.4 ns | — |
-| optimized | narrow_range varied_qty | 100 | 0% | 18.2 ns | 5.2× |
-| optimized | narrow_range varied_qty | 1,000 | 0% | 16.2 ns | 8.3× |
-| optimized | narrow_range varied_qty | 10,000 | 0% | 17.5 ns | 8.9× |
-| optimized | narrow_range varied_qty | 100,000 | 0% | 26.1 ns | 10.1× |
-| optimized | narrow_range varied_qty | 1,000,000 | 0% | 47.5 ns | 4.8× |
-| optimized | narrow_range varied_qty | 100 | 30% | 22.1 ns | 3.2× |
-| optimized | narrow_range varied_qty | 1,000 | 30% | 21.0 ns | 4.4× |
-| optimized | narrow_range varied_qty | 10,000 | 30% | 22.7 ns | 5.9× |
-| optimized | narrow_range varied_qty | 100,000 | 30% | 29.9 ns | 5.8× |
-| optimized | narrow_range varied_qty | 1,000,000 | 30% | 52.1 ns | 2.6× |
-| optimized | narrow_range varied_qty | 100 | 70% | 27.3 ns | 2.0× |
-| optimized | narrow_range varied_qty | 1,000 | 70% | 27.3 ns | 2.2× |
-| optimized | narrow_range varied_qty | 10,000 | 70% | 28.5 ns | 2.7× |
-| optimized | narrow_range varied_qty | 100,000 | 70% | 39.0 ns | 2.7× |
-| optimized | narrow_range varied_qty | 1,000,000 | 70% | 77.4 ns | 1.1× |
-| optimized | narrow_range varied_qty | 100 | 100% | 48.1 ns | 0.5× |
-| optimized | narrow_range varied_qty | 1,000 | 100% | 25.7 ns | 0.8× |
-| optimized | narrow_range varied_qty | 10,000 | 100% | 23.0 ns | 1.0× |
-| optimized | narrow_range varied_qty | 100,000 | 100% | 22.7 ns | 0.9× |
-| optimized | narrow_range varied_qty | 1,000,000 | 100% | 22.6 ns | 1.0× |
-| optimized | narrow_range fixed_qty | 100 | 0% | 18.4 ns | 4.4× |
-| optimized | narrow_range fixed_qty | 1,000 | 0% | 16.6 ns | 6.9× |
-| optimized | narrow_range fixed_qty | 10,000 | 0% | 17.7 ns | 8.8× |
-| optimized | narrow_range fixed_qty | 100,000 | 0% | 27.0 ns | 9.8× |
-| optimized | narrow_range fixed_qty | 1,000,000 | 0% | 50.2 ns | 4.4× |
-| optimized | narrow_range fixed_qty | 100 | 30% | 20.0 ns | 4.1× |
-| optimized | narrow_range fixed_qty | 1,000 | 30% | 18.9 ns | 4.7× |
-| optimized | narrow_range fixed_qty | 10,000 | 30% | 21.1 ns | 6.2× |
-| optimized | narrow_range fixed_qty | 100,000 | 30% | 28.6 ns | 5.9× |
-| optimized | narrow_range fixed_qty | 1,000,000 | 30% | 50.0 ns | 2.7× |
-| optimized | narrow_range fixed_qty | 100 | 70% | 20.7 ns | 2.4× |
-| optimized | narrow_range fixed_qty | 1,000 | 70% | 20.7 ns | 2.6× |
-| optimized | narrow_range fixed_qty | 10,000 | 70% | 22.9 ns | 3.2× |
-| optimized | narrow_range fixed_qty | 100,000 | 70% | 32.4 ns | 3.2× |
-| optimized | narrow_range fixed_qty | 1,000,000 | 70% | 76.3 ns | 1.0× |
-| optimized | narrow_range fixed_qty | 100 | 100% | 61.4 ns | 0.2× |
-| optimized | narrow_range fixed_qty | 1,000 | 100% | 19.2 ns | 0.5× |
-| optimized | narrow_range fixed_qty | 10,000 | 100% | 14.4 ns | 0.7× |
-| optimized | narrow_range fixed_qty | 100,000 | 100% | 14.0 ns | 1.0× |
-| optimized | narrow_range fixed_qty | 1,000,000 | 100% | 14.3 ns | 1.2× |
-| optimized | wide_range varied_qty | 100 | 0% | 44.5 ns | 2.1× |
-| optimized | wide_range varied_qty | 1,000 | 0% | 36.4 ns | 3.2× |
-| optimized | wide_range varied_qty | 10,000 | 0% | 35.6 ns | 4.5× |
-| optimized | wide_range varied_qty | 100,000 | 0% | 55.4 ns | 6.5× |
-| optimized | wide_range varied_qty | 1,000,000 | 0% | 76.8 ns | 6.7× |
-| optimized | wide_range varied_qty | 100 | 30% | 38.5 ns | 2.1× |
-| optimized | wide_range varied_qty | 1,000 | 30% | 31.5 ns | 3.2× |
-| optimized | wide_range varied_qty | 10,000 | 30% | 27.3 ns | 4.9× |
-| optimized | wide_range varied_qty | 100,000 | 30% | 47.1 ns | 5.3× |
-| optimized | wide_range varied_qty | 1,000,000 | 30% | 68.0 ns | 4.4× |
-| optimized | wide_range varied_qty | 100 | 70% | 31.8 ns | 1.9× |
-| optimized | wide_range varied_qty | 1,000 | 70% | 30.1 ns | 2.0× |
-| optimized | wide_range varied_qty | 10,000 | 70% | 29.6 ns | 2.7× |
-| optimized | wide_range varied_qty | 100,000 | 70% | 44.1 ns | 2.7× |
-| optimized | wide_range varied_qty | 1,000,000 | 70% | 79.8 ns | 1.6× |
-| optimized | wide_range varied_qty | 100 | 100% | 49.1 ns | 0.5× |
-| optimized | wide_range varied_qty | 1,000 | 100% | 25.9 ns | 0.8× |
-| optimized | wide_range varied_qty | 10,000 | 100% | 23.1 ns | 0.9× |
-| optimized | wide_range varied_qty | 100,000 | 100% | 22.6 ns | 0.9× |
-| optimized | wide_range varied_qty | 1,000,000 | 100% | 22.6 ns | 1.0× |
-| optimized | wide_range fixed_qty | 100 | 0% | 45.1 ns | 2.1× |
-| optimized | wide_range fixed_qty | 1,000 | 0% | 35.5 ns | 3.2× |
-| optimized | wide_range fixed_qty | 10,000 | 0% | 34.5 ns | 4.6× |
-| optimized | wide_range fixed_qty | 100,000 | 0% | 55.8 ns | 6.3× |
-| optimized | wide_range fixed_qty | 1,000,000 | 0% | 77.1 ns | 5.8× |
-| optimized | wide_range fixed_qty | 100 | 30% | 37.0 ns | 2.0× |
-| optimized | wide_range fixed_qty | 1,000 | 30% | 29.3 ns | 3.4× |
-| optimized | wide_range fixed_qty | 10,000 | 30% | 24.8 ns | 5.4× |
-| optimized | wide_range fixed_qty | 100,000 | 30% | 43.0 ns | 6.0× |
-| optimized | wide_range fixed_qty | 1,000,000 | 30% | 66.1 ns | 4.6× |
-| optimized | wide_range fixed_qty | 100 | 70% | 22.6 ns | 2.2× |
-| optimized | wide_range fixed_qty | 1,000 | 70% | 21.5 ns | 2.5× |
-| optimized | wide_range fixed_qty | 10,000 | 70% | 22.8 ns | 3.2× |
-| optimized | wide_range fixed_qty | 100,000 | 70% | 31.7 ns | 3.8× |
-| optimized | wide_range fixed_qty | 1,000,000 | 70% | 73.9 ns | 1.7× |
-| optimized | wide_range fixed_qty | 100 | 100% | 60.1 ns | 0.2× |
-| optimized | wide_range fixed_qty | 1,000 | 100% | 19.0 ns | 0.6× |
-| optimized | wide_range fixed_qty | 10,000 | 100% | 14.2 ns | 0.7× |
-| optimized | wide_range fixed_qty | 100,000 | 100% | 14.0 ns | 1.0× |
-| optimized | wide_range fixed_qty | 1,000,000 | 100% | 14.3 ns | 1.2× |
+| naive | narrow_range varied_qty | 100 | 25% | 82.3 ns | — |
+| naive | narrow_range varied_qty | 1,000 | 25% | 128.0 ns | — |
+| naive | narrow_range varied_qty | 10,000 | 25% | 167.0 ns | — |
+| naive | narrow_range varied_qty | 100,000 | 25% | 243.0 ns | — |
+| naive | narrow_range varied_qty | 1,000,000 | 25% | 183.0 ns | — |
+| naive | narrow_range varied_qty | 100 | 50% | 71.5 ns | — |
+| naive | narrow_range varied_qty | 1,000 | 50% | 80.2 ns | — |
+| naive | narrow_range varied_qty | 10,000 | 50% | 104.0 ns | — |
+| naive | narrow_range varied_qty | 100,000 | 50% | 143.0 ns | — |
+| naive | narrow_range varied_qty | 1,000,000 | 50% | 108.0 ns | — |
+| naive | narrow_range varied_qty | 100 | 75% | 52.7 ns | — |
+| naive | narrow_range varied_qty | 1,000 | 75% | 55.6 ns | — |
+| naive | narrow_range varied_qty | 10,000 | 75% | 73.8 ns | — |
+| naive | narrow_range varied_qty | 100,000 | 75% | 96.7 ns | — |
+| naive | narrow_range varied_qty | 1,000,000 | 75% | 78.4 ns | — |
+| naive | narrow_range fixed_qty | 100 | 25% | 81.1 ns | — |
+| naive | narrow_range fixed_qty | 1,000 | 25% | 97.9 ns | — |
+| naive | narrow_range fixed_qty | 10,000 | 25% | 162.0 ns | — |
+| naive | narrow_range fixed_qty | 100,000 | 25% | 241.0 ns | — |
+| naive | narrow_range fixed_qty | 1,000,000 | 25% | 183.0 ns | — |
+| naive | narrow_range fixed_qty | 100 | 50% | 67.0 ns | — |
+| naive | narrow_range fixed_qty | 1,000 | 50% | 75.9 ns | — |
+| naive | narrow_range fixed_qty | 10,000 | 50% | 100.0 ns | — |
+| naive | narrow_range fixed_qty | 100,000 | 50% | 139.0 ns | — |
+| naive | narrow_range fixed_qty | 1,000,000 | 50% | 104.0 ns | — |
+| naive | narrow_range fixed_qty | 100 | 75% | 46.9 ns | — |
+| naive | narrow_range fixed_qty | 1,000 | 75% | 50.3 ns | — |
+| naive | narrow_range fixed_qty | 10,000 | 75% | 67.9 ns | — |
+| naive | narrow_range fixed_qty | 100,000 | 75% | 91.1 ns | — |
+| naive | narrow_range fixed_qty | 1,000,000 | 75% | 69.4 ns | — |
+| naive | wide_range varied_qty | 100 | 25% | 104.0 ns | — |
+| naive | wide_range varied_qty | 1,000 | 25% | 95.6 ns | — |
+| naive | wide_range varied_qty | 10,000 | 25% | 165.0 ns | — |
+| naive | wide_range varied_qty | 100,000 | 25% | 231.0 ns | — |
+| naive | wide_range varied_qty | 1,000,000 | 25% | 369.0 ns | — |
+| naive | wide_range varied_qty | 100 | 50% | 71.9 ns | — |
+| naive | wide_range varied_qty | 1,000 | 50% | 80.4 ns | — |
+| naive | wide_range varied_qty | 10,000 | 50% | 102.0 ns | — |
+| naive | wide_range varied_qty | 100,000 | 50% | 169.0 ns | — |
+| naive | wide_range varied_qty | 1,000,000 | 50% | 194.0 ns | — |
+| naive | wide_range varied_qty | 100 | 75% | 52.4 ns | — |
+| naive | wide_range varied_qty | 1,000 | 75% | 56.6 ns | — |
+| naive | wide_range varied_qty | 10,000 | 75% | 72.1 ns | — |
+| naive | wide_range varied_qty | 100,000 | 75% | 109.0 ns | — |
+| naive | wide_range varied_qty | 1,000,000 | 75% | 111.0 ns | — |
+| naive | wide_range fixed_qty | 100 | 25% | 74.9 ns | — |
+| naive | wide_range fixed_qty | 1,000 | 25% | 89.1 ns | — |
+| naive | wide_range fixed_qty | 10,000 | 25% | 165.0 ns | — |
+| naive | wide_range fixed_qty | 100,000 | 25% | 232.0 ns | — |
+| naive | wide_range fixed_qty | 1,000,000 | 25% | 375.0 ns | — |
+| naive | wide_range fixed_qty | 100 | 50% | 67.2 ns | — |
+| naive | wide_range fixed_qty | 1,000 | 50% | 75.8 ns | — |
+| naive | wide_range fixed_qty | 10,000 | 50% | 108.0 ns | — |
+| naive | wide_range fixed_qty | 100,000 | 50% | 167.0 ns | — |
+| naive | wide_range fixed_qty | 1,000,000 | 50% | 191.0 ns | — |
+| naive | wide_range fixed_qty | 100 | 75% | 47.2 ns | — |
+| naive | wide_range fixed_qty | 1,000 | 75% | 50.3 ns | — |
+| naive | wide_range fixed_qty | 10,000 | 75% | 68.8 ns | — |
+| naive | wide_range fixed_qty | 100,000 | 75% | 106.0 ns | — |
+| naive | wide_range fixed_qty | 1,000,000 | 75% | 108.0 ns | — |
+| optimized | narrow_range varied_qty | 100 | 25% | 21.3 ns | 3.9× |
+| optimized | narrow_range varied_qty | 1,000 | 25% | 19.9 ns | 6.4× |
+| optimized | narrow_range varied_qty | 10,000 | 25% | 22.3 ns | 7.5× |
+| optimized | narrow_range varied_qty | 100,000 | 25% | 28.8 ns | 8.4× |
+| optimized | narrow_range varied_qty | 1,000,000 | 25% | 49.2 ns | 3.7× |
+| optimized | narrow_range varied_qty | 100 | 50% | 25.4 ns | 2.8× |
+| optimized | narrow_range varied_qty | 1,000 | 50% | 23.7 ns | 3.4× |
+| optimized | narrow_range varied_qty | 10,000 | 50% | 25.7 ns | 4.0× |
+| optimized | narrow_range varied_qty | 100,000 | 50% | 27.8 ns | 5.1× |
+| optimized | narrow_range varied_qty | 1,000,000 | 50% | 41.6 ns | 2.6× |
+| optimized | narrow_range varied_qty | 100 | 75% | 27.5 ns | 1.9× |
+| optimized | narrow_range varied_qty | 1,000 | 75% | 26.4 ns | 2.1× |
+| optimized | narrow_range varied_qty | 10,000 | 75% | 28.1 ns | 2.6× |
+| optimized | narrow_range varied_qty | 100,000 | 75% | 34.0 ns | 2.8× |
+| optimized | narrow_range varied_qty | 1,000,000 | 75% | 72.4 ns | 1.1× |
+| optimized | narrow_range fixed_qty | 100 | 25% | 19.4 ns | 4.2× |
+| optimized | narrow_range fixed_qty | 1,000 | 25% | 17.9 ns | 5.5× |
+| optimized | narrow_range fixed_qty | 10,000 | 25% | 20.3 ns | 8.0× |
+| optimized | narrow_range fixed_qty | 100,000 | 25% | 26.9 ns | 9.0× |
+| optimized | narrow_range fixed_qty | 1,000,000 | 25% | 45.2 ns | 4.0× |
+| optimized | narrow_range fixed_qty | 100 | 50% | 21.2 ns | 3.2× |
+| optimized | narrow_range fixed_qty | 1,000 | 50% | 19.5 ns | 3.9× |
+| optimized | narrow_range fixed_qty | 10,000 | 50% | 22.0 ns | 4.5× |
+| optimized | narrow_range fixed_qty | 100,000 | 50% | 23.9 ns | 5.8× |
+| optimized | narrow_range fixed_qty | 1,000,000 | 50% | 34.5 ns | 3.0× |
+| optimized | narrow_range fixed_qty | 100 | 75% | 20.3 ns | 2.3× |
+| optimized | narrow_range fixed_qty | 1,000 | 75% | 19.7 ns | 2.6× |
+| optimized | narrow_range fixed_qty | 10,000 | 75% | 23.5 ns | 2.9× |
+| optimized | narrow_range fixed_qty | 100,000 | 75% | 29.0 ns | 3.1× |
+| optimized | narrow_range fixed_qty | 1,000,000 | 75% | 68.9 ns | 1.0× |
+| optimized | wide_range varied_qty | 100 | 25% | 23.9 ns | 4.4× |
+| optimized | wide_range varied_qty | 1,000 | 25% | 21.6 ns | 4.4× |
+| optimized | wide_range varied_qty | 10,000 | 25% | 23.4 ns | 7.1× |
+| optimized | wide_range varied_qty | 100,000 | 25% | 39.5 ns | 5.8× |
+| optimized | wide_range varied_qty | 1,000,000 | 25% | 60.2 ns | 6.1× |
+| optimized | wide_range varied_qty | 100 | 50% | 26.0 ns | 2.8× |
+| optimized | wide_range varied_qty | 1,000 | 50% | 24.2 ns | 3.3× |
+| optimized | wide_range varied_qty | 10,000 | 50% | 26.0 ns | 3.9× |
+| optimized | wide_range varied_qty | 100,000 | 50% | 29.3 ns | 5.8× |
+| optimized | wide_range varied_qty | 1,000,000 | 50% | 48.5 ns | 4.0× |
+| optimized | wide_range varied_qty | 100 | 75% | 27.5 ns | 1.9× |
+| optimized | wide_range varied_qty | 1,000 | 75% | 26.6 ns | 2.1× |
+| optimized | wide_range varied_qty | 10,000 | 75% | 28.1 ns | 2.6× |
+| optimized | wide_range varied_qty | 100,000 | 75% | 33.4 ns | 3.3× |
+| optimized | wide_range varied_qty | 1,000,000 | 75% | 69.5 ns | 1.6× |
+| optimized | wide_range fixed_qty | 100 | 25% | 22.0 ns | 3.4× |
+| optimized | wide_range fixed_qty | 1,000 | 25% | 19.5 ns | 4.6× |
+| optimized | wide_range fixed_qty | 10,000 | 25% | 21.4 ns | 7.7× |
+| optimized | wide_range fixed_qty | 100,000 | 25% | 37.8 ns | 6.1× |
+| optimized | wide_range fixed_qty | 1,000,000 | 25% | 58.3 ns | 6.4× |
+| optimized | wide_range fixed_qty | 100 | 50% | 22.0 ns | 3.1× |
+| optimized | wide_range fixed_qty | 1,000 | 50% | 20.2 ns | 3.8× |
+| optimized | wide_range fixed_qty | 10,000 | 50% | 22.6 ns | 4.8× |
+| optimized | wide_range fixed_qty | 100,000 | 50% | 26.0 ns | 6.4× |
+| optimized | wide_range fixed_qty | 1,000,000 | 50% | 49.1 ns | 3.9× |
+| optimized | wide_range fixed_qty | 100 | 75% | 20.6 ns | 2.3× |
+| optimized | wide_range fixed_qty | 1,000 | 75% | 19.7 ns | 2.6× |
+| optimized | wide_range fixed_qty | 10,000 | 75% | 23.6 ns | 2.9× |
+| optimized | wide_range fixed_qty | 100,000 | 75% | 28.2 ns | 3.8× |
+| optimized | wide_range fixed_qty | 1,000,000 | 75% | 70.8 ns | 1.5× |
 
 </details>
 
@@ -615,16 +540,16 @@ sudo cpupower frequency-set --governor performance
 
 | Implementation | Variant | Depth | Time | Speedup vs naive |
 |---|---|---:|---:|---:|
-| naive | — | 100 | 97.3 ns | — |
-| naive | — | 1,000 | 132.0 ns | — |
-| naive | — | 10,000 | 181.0 ns | — |
-| naive | — | 100,000 | 255.0 ns | — |
-| naive | — | 1,000,000 | 1.23 µs | — |
-| optimized | — | 100 | 23.4 ns | 4.2× |
-| optimized | — | 1,000 | 27.5 ns | 4.8× |
-| optimized | — | 10,000 | 40.2 ns | 4.5× |
-| optimized | — | 100,000 | 76.6 ns | 3.3× |
-| optimized | — | 1,000,000 | 252.0 ns | 4.9× |
+| naive | — | 100 | 107.0 ns | — |
+| naive | — | 1,000 | 143.0 ns | — |
+| naive | — | 10,000 | 168.0 ns | — |
+| naive | — | 100,000 | 234.0 ns | — |
+| naive | — | 1,000,000 | 1.27 µs | — |
+| optimized | — | 100 | 23.6 ns | 4.5× |
+| optimized | — | 1,000 | 27.6 ns | 5.2× |
+| optimized | — | 10,000 | 40.8 ns | 4.1× |
+| optimized | — | 100,000 | 64.7 ns | 3.6× |
+| optimized | — | 1,000,000 | 261.0 ns | 4.9× |
 
 </details>
 
@@ -633,16 +558,124 @@ sudo cpupower frequency-set --governor performance
 
 | Implementation | Variant | Depth | Time | Speedup vs naive |
 |---|---|---:|---:|---:|
-| naive | — | 100 | 105.0 ns | — |
-| naive | — | 1,000 | 140.0 ns | — |
-| naive | — | 10,000 | 188.0 ns | — |
-| naive | — | 100,000 | 259.0 ns | — |
-| naive | — | 1,000,000 | 1.24 µs | — |
-| optimized | — | 100 | 24.5 ns | 4.3× |
-| optimized | — | 1,000 | 29.3 ns | 4.8× |
-| optimized | — | 10,000 | 40.3 ns | 4.7× |
-| optimized | — | 100,000 | 77.6 ns | 3.3× |
-| optimized | — | 1,000,000 | 267.0 ns | 4.6× |
+| naive | — | 100 | 112.0 ns | — |
+| naive | — | 1,000 | 152.0 ns | — |
+| naive | — | 10,000 | 184.0 ns | — |
+| naive | — | 100,000 | 230.0 ns | — |
+| naive | — | 1,000,000 | 1.28 µs | — |
+| optimized | — | 100 | 24.0 ns | 4.7× |
+| optimized | — | 1,000 | 27.7 ns | 5.5× |
+| optimized | — | 10,000 | 40.1 ns | 4.6× |
+| optimized | — | 100,000 | 67.1 ns | 3.4× |
+| optimized | — | 1,000,000 | 241.0 ns | 5.3× |
+
+</details>
+
+<details>
+<summary><code>BM_ModifyQtyDecrease</code></summary>
+
+| Implementation | Variant | Depth | Time | Speedup vs naive |
+|---|---|---:|---:|---:|
+| naive | — | 100 | 12.2 ns | — |
+| naive | — | 1,000 | 25.5 ns | — |
+| naive | — | 10,000 | 68.0 ns | — |
+| naive | — | 100,000 | 156.0 ns | — |
+| naive | — | 1,000,000 | 1.70 µs | — |
+| optimized | — | 100 | 2.7 ns | 4.6× |
+| optimized | — | 1,000 | 5.1 ns | 5.0× |
+| optimized | — | 10,000 | 5.3 ns | 12.9× |
+| optimized | — | 100,000 | 12.1 ns | 12.9× |
+| optimized | — | 1,000,000 | 52.1 ns | 32.5× |
+
+</details>
+
+<details>
+<summary><code>BM_ModifyQtyIncrease</code></summary>
+
+| Implementation | Variant | Depth | Time | Speedup vs naive |
+|---|---|---:|---:|---:|
+| naive | — | 100 | 34.4 ns | — |
+| naive | — | 1,000 | 67.6 ns | — |
+| naive | — | 10,000 | 79.9 ns | — |
+| naive | — | 100,000 | 98.9 ns | — |
+| naive | — | 1,000,000 | 2.43 µs | — |
+| optimized | — | 100 | 27.6 ns | 1.2× |
+| optimized | — | 1,000 | 36.1 ns | 1.9× |
+| optimized | — | 10,000 | 41.4 ns | 1.9× |
+| optimized | — | 100,000 | 63.5 ns | 1.6× |
+| optimized | — | 1,000,000 | 225.0 ns | 10.8× |
+
+</details>
+
+<details>
+<summary><code>BM_ModifyPriceMove</code></summary>
+
+| Implementation | Variant | Depth | Time | Speedup vs naive |
+|---|---|---:|---:|---:|
+| naive | — | 100 | 93.7 ns | — |
+| naive | — | 1,000 | 115.0 ns | — |
+| naive | — | 10,000 | 84.1 ns | — |
+| naive | — | 100,000 | 101.0 ns | — |
+| naive | — | 1,000,000 | 2.44 µs | — |
+| optimized | — | 100 | 28.7 ns | 3.3× |
+| optimized | — | 1,000 | 38.8 ns | 3.0× |
+| optimized | — | 10,000 | 44.4 ns | 1.9× |
+| optimized | — | 100,000 | 63.7 ns | 1.6× |
+| optimized | — | 1,000,000 | 229.0 ns | 10.6× |
+
+</details>
+
+<details>
+<summary><code>BM_ModifyPriceMoveBest</code></summary>
+
+| Implementation | Variant | Depth | Time | Speedup vs naive |
+|---|---|---:|---:|---:|
+| naive | — | 100 | 58.2 ns | — |
+| naive | — | 1,000 | 66.1 ns | — |
+| naive | — | 10,000 | 74.8 ns | — |
+| naive | — | 100,000 | 74.7 ns | — |
+| naive | — | 1,000,000 | 75.0 ns | — |
+| optimized | — | 100 | 23.2 ns | 2.5× |
+| optimized | — | 1,000 | 23.6 ns | 2.8× |
+| optimized | — | 10,000 | 22.7 ns | 3.3× |
+| optimized | — | 100,000 | 22.9 ns | 3.3× |
+| optimized | — | 1,000,000 | 22.7 ns | 3.3× |
+
+</details>
+
+<details>
+<summary><code>BM_ModifyCrossing</code></summary>
+
+| Implementation | Variant | Depth | Time | Speedup vs naive |
+|---|---|---:|---:|---:|
+| naive | — | 100 | 205.0 ns | — |
+| naive | — | 1,000 | 189.0 ns | — |
+| naive | — | 10,000 | 196.0 ns | — |
+| naive | — | 100,000 | 242.0 ns | — |
+| naive | — | 1,000,000 | 529.0 ns | — |
+| optimized | — | 100 | 168.0 ns | 1.2× |
+| optimized | — | 1,000 | 168.0 ns | 1.1× |
+| optimized | — | 10,000 | 167.0 ns | 1.2× |
+| optimized | — | 100,000 | 166.0 ns | 1.5× |
+| optimized | — | 1,000,000 | 168.0 ns | 3.1× |
+
+</details>
+
+<details>
+<summary><code>BM_ModifyMissingId</code></summary>
+
+| Implementation | Variant | Depth | Time | Speedup vs naive |
+|---|---|---:|---:|---:|
+| naive | — | 100 | 2.9 ns | — |
+| naive | — | 1,000 | 2.9 ns | — |
+| naive | — | 10,000 | 3.0 ns | — |
+| naive | — | 100,000 | 2.5 ns | — |
+| naive | — | 1,000,000 | 3.6 ns | — |
+| optimized | — | 100 | 3.0 ns | 1.0× |
+| optimized | — | 1,000 | 2.9 ns | 1.0× |
+| optimized | — | 10,000 | 3.0 ns | 1.0× |
+| optimized | — | 100,000 | 2.5 ns | 1.0× |
+| optimized | — | 1,000,000 | 2.8 ns | 1.3× |
 
 </details>
 
@@ -659,12 +692,25 @@ though it also shows some growth at the largest depths from occupancy-bitmap
 overhead across a sparser, wider range.
 
 **Cancellation:** The naive version struggles a lot here at low depths, due
-to `std::map` and `std::deque` pointer chasing, degrading to over a 
-microsecond at the lowest depth tested. The optimized version also degrades 
-somewhat at low depths due to longer bitmap lookups, but is consistently 4-5x 
-faster.
+to `std::map` and `std::deque` pointer chasing, and the fact that it must
+linearly search a deque each time (O(n) at that price level). It degrades to 
+over a microsecond at the lowest depth tested. The optimized version also 
+degrades somewhat at low depths due to longer bitmap lookups, but is 
+consistently 4-5x faster.
 
-**`AlwaysMatch` / 100% match rate, the one case where naive wins:** when
+**Modification:** The naive version struggles at low depths for the same
+reasons as it did for cancellations. The most dramatic result is in the
+`QtyDecrease` operation. Modifications that only decrease an order's quantity
+do not affect its time priority, so the order may be amended in-place. The
+optimized version benefits greatly from this, as it only needs to fetch the
+order from the pool (O(1) operation), and gets to skip checking for matches 
+and reorganizing the intrusive linked list. The naive version must still 
+perform a linear scan of the deque for the order's price level. The result
+is a >30X speedup over the naive version at the lowest book depth. For modify
+operations that do lose priority, the optimized version still wins with about
+a 10X speedup.
+
+**`AlwaysMatch` Insertion, the one case where naive wins:** when
 every incoming order crosses and fully depletes the book, the naive version
 is faster (down to ~10–20ns) than the optimized version (up to ~200ns at
 high depth). This is a real, structural finding, not noise — see the

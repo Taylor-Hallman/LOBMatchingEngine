@@ -18,17 +18,20 @@ private:
 
     uint64_t m_next_sequence{ UINT64_C(0) };
 
+    [[nodiscard]] bool match(Order& incoming);
+
 public:
     void placeOrder(Order& incoming);
     void processMatch(Order& incoming, Order& resting);
+    bool modifyOrder(uint64_t id, int64_t newPrice, uint64_t newQty);
     bool cancelOrder(uint64_t id);
     void clear();
     size_t size();
     int64_t getBestBuyPrice();
     int64_t getBestSellPrice();
 
-    std::deque<Order> getBidsAtPrice(int64_t price);
-    std::deque<Order> getAsksAtPrice(int64_t price);
+    std::deque<Order> getBidsAtPrice(int64_t price) const;
+    std::deque<Order> getAsksAtPrice(int64_t price) const;
 };
 
 }
